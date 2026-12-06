@@ -67,6 +67,19 @@ class RecoveryServiceImplTest {
     }
 
     @Test
+    void recoveryDoesNotFailWhenEmailServiceFails() {
+        when(userRepo.findByEmail("usuario@example.com"))
+                .thenReturn(Optional.of(Users.builder().email("usuario@example.com").build()));
+        when(sendThrottle.allow("usuario@example.com")).thenReturn(true);
+        when(codeService.generateCode("usuario@example.com", TipoCodigo.RECOVERY)).thenReturn("ABC123");
+        doThrow(new IllegalStateException("smtp")).when(emailClient).send(any());
+
+        service.requestPasswordReset(new RecoveryRequest("usuario@example.com"));
+
+        verify(emailClient).send(new SolicitudEnvioCorreo("usuario@example.com", TipoCorreo.RECOVERY, Map.of("code", "ABC123")));
+    }
+
+    @Test
     void resendGeneratesNewCodeForExistingAccount() {
         when(userRepo.findByEmail("usuario@example.com"))
                 .thenReturn(Optional.of(Users.builder().email("usuario@example.com").build()));

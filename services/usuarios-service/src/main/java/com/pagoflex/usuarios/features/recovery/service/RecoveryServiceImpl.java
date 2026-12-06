@@ -16,6 +16,9 @@ import com.pagoflex.usuarios.features.recovery.dto.response.VerifyResetTokenResp
 import com.pagoflex.usuarios.features.recovery.service.code.VerificationCodeService;
 import com.pagoflex.usuarios.features.recovery.service.code.RecoverySendThrottle;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,12 +28,17 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class RecoveryServiceImpl implements RecoveryService {
+    private static final Logger LOG = LoggerFactory.getLogger(RecoveryServiceImpl.class);
+
     private final UserRepository userRepo;
     private final VerificationCodeService verifCodeService;
     private final PasswordEncoder passwordEncoder;
     private final EmailServiceClient emailServiceClient;
     private final AuthSessionService sessions;
     private final RecoverySendThrottle sendThrottle;
+
+    @Value("${pagoflex.demo.enabled:false}")
+    private boolean demo;
 
     // ---------- solicitar recovery ----------
     @Override
@@ -42,9 +50,22 @@ public class RecoveryServiceImpl implements RecoveryService {
             // La misma ventana de 60 s limita tanto la solicitud como el reenvio.
             if (!sendThrottle.allow(email)) return;
             // 2. generar el codigo y solicitar su envio
-            String code = verifCodeService.generateCode(email, TipoCodigo.RECOVERY);
-            emailServiceClient.send(new SolicitudEnvioCorreo(email, TipoCorreo.RECOVERY, Map.of("code", code)));
+            sendRecoveryCode(email);
         });
+    }
+
+    // ---------- enviar codigo ----------
+    private void sendRecoveryCode(String email) {
+        // 1. generar el codigo
+        String code = verifCodeService.generateCode(email, TipoCodigo.RECOVERY);
+        try {
+            // 2. solicitar el envio al servicio de correo
+            emailServiceClient.send(new SolicitudEnvioCorreo(email, TipoCorreo.RECOVERY, Map.of("code", code)));
+        } catch (RuntimeException e) {
+            // 3. si el correo falla la respuesta no cambia, asi no se revela si la cuenta existe
+            LOG.warn("No se pudo enviar el correo de recuperacion: {}", e.getMessage());
+            if (demo) LOG.warn("Codigo de recuperacion demo para {}: {}", email, code);
+        }
     }
 
     // ---------- verificar codigo ----------
@@ -72,8 +93,7 @@ public class RecoveryServiceImpl implements RecoveryService {
             // La misma ventana de 60 s limita tanto la solicitud como el reenvio.
             if (!sendThrottle.allow(email)) return;
             // 2. generar el codigo y solicitar su envio
-            String code = verifCodeService.generateCode(email, TipoCodigo.RECOVERY);
-            emailServiceClient.send(new SolicitudEnvioCorreo(email, TipoCorreo.RECOVERY, Map.of("code", code)));
+            sendRecoveryCode(email);
         });
     }
 
